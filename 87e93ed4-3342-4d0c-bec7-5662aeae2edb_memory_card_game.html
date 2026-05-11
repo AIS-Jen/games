@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory Card Game</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    min-height: 100vh;
+    color: #fff;
+  }
+  .screen { display: none; padding: 20px; max-width: 900px; margin: 0 auto; }
+  .screen.active { display: block; }
+
+  /* HOST SCREEN */
+  #hostScreen { text-align: center; }
+  #hostScreen h1 { font-size: 2.5em; margin-bottom: 10px; color: #e94560; text-shadow: 0 0 20px rgba(233,69,96,0.5); }
+  #hostScreen p { color: #a8b2d8; margin-bottom: 20px; }
+  #qrcode { background: white; padding: 15px; border-radius: 15px; display: inline-block; margin: 20px auto; box-shadow: 0 0 30px rgba(233,69,96,0.3); }
+  .game-url { background: rgba(255,255,255,0.1); padding: 10px 20px; border-radius: 8px; font-size: 0.85em; color: #a8b2d8; word-break: break-all; margin: 10px 0; }
+  .btn { background: linear-gradient(135deg, #e94560, #c23152); color: white; border: none; padding: 14px 30px; border-radius: 10px; font-size: 1em; cursor: pointer; transition: all 0.3s; font-weight: 600; margin: 5px; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(233,69,96,0.4); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn-secondary { background: linear-gradient(135deg, #0f3460, #1a4a7a); }
+  .btn-secondary:hover { box-shadow: 0 8px 20px rgba(15,52,96,0.6); }
+  #playerList { margin: 20px 0; }
+  #playerList h3 { color: #e94560; margin-bottom: 10px; }
+  .player-item { background: rgba(255,255,255,0.08); padding: 10px 15px; border-radius: 8px; margin: 5px 0; display: flex; justify-content: space-between; align-items: center; }
+  .player-badge { background: #e94560; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.75em; }
+  .waiting-msg { color: #a8b2d8; font-style: italic; padding: 10px; }
+
+  /* JOIN SCREEN */
+  #joinScreen { text-align: center; padding-top: 60px; }
+  #joinScreen h1 { font-size: 2em; color: #e94560; margin-bottom: 10px; }
+  #joinScreen p { color: #a8b2d8; margin-bottom: 30px; }
+  .input-group { margin: 15px 0; }
+  .input-group input { width: 100%; max-width: 350px; padding: 14px 20px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1); color: white; font-size: 1em; outline: none; transition: border 0.3s; }
+  .input-group input:focus { border-color: #e94560; }
+  .input-group input::placeholder { color: rgba(255,255,255,0.4); }
+  #joinMsg { color: #e94560; margin-top: 10px; min-height: 20px; }
+
+  /* WAITING SCREEN */
+  #waitingScreen { text-align: center; padding-top: 60px; }
+  #waitingScreen h2 { color: #e94560; font-size: 1.8em; margin-bottom: 10px; }
+  .spinner { width: 50px; height: 50px; border: 4px solid rgba(255,255,255,0.2); border-top-color: #e94560; border-radius: 50%; animation: spin 1s linear infinite; margin: 20px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #waitingPlayerList { margin: 20px 0; }
+
+  /* GAME SCREEN */
+  #gameScreen { padding: 10px; }
+  .game-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
+  .game-title { font-size: 1.4em; color: #e94560; font-weight: 700; }
+  .turn-indicator { background: rgba(233,69,96,0.2); border: 1px solid #e94560; padding: 8px 15px; border-radius: 20px; font-size: 0.9em; }
+  .turn-indicator span { color: #e94560; font-weight: 700; }
+  .scores-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px; }
+  .score-card { background: rgba(255,255,255,0.08); padding: 8px 15px; border-radius: 10px; font-size: 0.85em; flex: 1; min-width: 100px; text-align: center; transition: all 0.3s; }
+  .score-card.active-player { background: rgba(233,69,96,0.25); border: 1px solid #e94560; }
+  .score-card .name { font-weight: 600; color: #e2e8f0; }
+  .score-card .pts { color: #e94560; font-size: 1.2em; font-weight: 700; }
+  .board { display: grid; gap: 8px; margin: 0 auto; max-width: 700px; }
+  .card { aspect-ratio: 1; perspective: 600px; cursor: pointer; }
+  .card-inner { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; transition: transform 0.5s; }
+  .card.flipped .card-inner, .card.matched .card-inner { transform: rotateY(180deg); }
+  .card-front, .card-back { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 2em; }
+  .card-front { background: linear-gradient(135deg, #1e3a5f, #0f3460); border: 2px solid rgba(255,255,255,0.15); box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+  .card-front::after { content: '?'; color: rgba(255,255,255,0.3); font-size: 1.5em; font-weight: 700; }
+  .card-back { background: linear-gradient(135deg, #2d1b69, #11998e); border: 2px solid rgba(255,255,255,0.3); transform: rotateY(180deg); box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+  .card.matched .card-back { background: linear-gradient(135deg, #1a6b3c, #27ae60); border-color: #2ecc71; }
+  .card:not(.matched):not(.flipped):hover .card-front { border-color: #e94560; box-shadow: 0 0 15px rgba(233,69,96,0.4); }
+  #gameMsg { text-align: center; padding: 10px; color: #e94560; font-weight: 600; min-height: 30px; font-size: 1em; }
+
+  /* RESULT SCREEN */
+  #resultScreen { text-align: center; padding-top: 40px; }
+  #resultScreen h2 { font-size: 2.5em; color: #e94560; margin-bottom: 20px; }
+  .winner-banner { background: linear-gradient(135deg, rgba(233,69,96,0.2), rgba(233,69,96,0.05)); border: 2px solid #e94560; border-radius: 15px; padding: 20px; margin: 20px 0; }
+  .winner-name { font-size: 2em; font-weight: 700; color: #ffd700; }
+  .final-scores { margin: 20px 0; }
+  .final-score-item { background: rgba(255,255,255,0.08); padding: 12px 20px; border-radius: 10px; margin: 8px 0; display: flex; justify-content: space-between; font-size: 1.1em; }
+  .trophy { font-size: 3em; margin-bottom: 10px; }
+
+  /* RESPONSIVE */
+  @media (max-width: 480px) {
+    .board { gap: 5px; }
+    .card-front, .card-back { font-size: 1.4em; border-radius: 7px; }
+    .game-header { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HOST SCREEN -->
+<div id="hostScreen" class="screen active">
+  <h1>🃏 Memory Match</h1>
+  <p>Scan the QR code to join the game!</p>
+  <div id="qrcode"></div>
+  <div class="game-url" id="gameUrlDisplay"></div>
+  <div id="playerList">
+    <h3>👥 Players Joined</h3>
+    <div id="playerListItems"><div class="waiting-msg">Waiting for players...</div></div>
+  </div>
+  <button class="btn" id="startGameBtn" disabled>Start Game</button>
+  <button class="btn btn-secondary" id="resetHostBtn">Reset</button>
+</div>
+
+<!-- JOIN SCREEN -->
+<div id="joinScreen" class="screen">
+  <h1>🃏 Memory Match</h1>
+  <p>Enter your name to join the game!</p>
+  <div class="input-group">
+    <input type="text" id="playerNameInput" placeholder="Your name..." maxlength="20" autocomplete="off">
+  </div>
+  <button class="btn" id="joinBtn">Join Game</button>
+  <div id="joinMsg"></div>
+</div>
+
+<!-- WAITING SCREEN -->
+<div id="waitingScreen" class="screen">
+  <h2>⏳ Waiting for host to start...</h2>
+  <div class="spinner"></div>
+  <p style="color:#a8b2d8;">You're in! Get ready to play.</p>
+  <div id="waitingPlayerList"></div>
+</div>
+
+<!-- GAME SCREEN -->
+<div id="gameScreen" class="screen">
+  <div class="game-header">
+    <div class="game-title">🃏 Memory Match</div>
+    <div class="turn-indicator">Turn: <span id="currentTurnName">-</span></div>
+  </div>
+  <div class="scores-bar" id="scoresBar"></div>
+  <div id="gameMsg"></div>
+  <div class="board" id="board"></div>
+</div>
+
+<!-- RESULT SCREEN -->
+<div id="resultScreen" class="screen">
+  <div class="trophy">🏆</div>
+  <h2>Game Over!</h2>
+  <div class="winner-banner">
+    <div style="color:#a8b2d8; margin-bottom:5px;">Winner</div>
+    <div class="winner-name" id="winnerName"></div>
+  </div>
+  <div class="final-scores" id="finalScores"></div>
+  <button class="btn" id="playAgainBtn">Play Again</button>
+</div>
+
+<script>
+// ===================== STORAGE KEYS =====================
+const KEYS = {
+  PLAYERS: 'mm_players',
+  GAME_STATE: 'mm_game_state',
+  BOARD: 'mm_board',
+  ROLE: 'mm_role',
+  MY_NAME: 'mm_my_name',
+  GAME_STARTED: 'mm_started',
+};
+
+// ===================== EMOJIS =====================
+const EMOJIS = ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦅','🦉','🦇','🐺','🐗'];
+
+// ===================== UTILS =====================
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function getPlayers() {
+  try { return JSON.parse(localStorage.getItem(KEYS.PLAYERS)) || []; } catch { return []; }
+}
+function setPlayers(p) { localStorage.setItem(KEYS.PLAYERS, JSON.stringify(p)); }
+
+function getGameState() {
+  try { return JSON.parse(localStorage.getItem(KEYS.GAME_STATE)) || null; } catch { return null; }
+}
+function setGameState(s) { localStorage.setItem(KEYS.GAME_STATE, JSON.stringify(s)); }
+
+function getBoard() {
+  try { return JSON.parse(localStorage.getItem(KEYS.BOARD)) || null; } catch { return null; }
+}
+function setBoard(b) { localStorage.setItem(KEYS.BOARD, JSON.stringify(b)); }
+
+function isStarted() { return localStorage.getItem(KEYS.GAME_STARTED) === '1'; }
+function setStarted(v) { localStorage.setItem(KEYS.GAME_STARTED, v ? '1' : '0'); }
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ===================== DETERMINE ROLE =====================
+const urlParams = new URLSearchParams(window.location.search);
+const isJoiner = urlParams.get('join') === '1';
+const role = isJoiner ? 'player' : (localStorage.getItem(KEYS.ROLE) || 'host');
+
+if (!isJoiner) {
+  localStorage.setItem(KEYS.ROLE, 'host');
+}
+
+// ===================== HOST LOGIC =====================
+let hostPollInterval = null;
+
+function initHost() {
+  showScreen('hostScreen');
+  // Clear old game data
+  localStorage.removeItem(KEYS.PLAYERS);
+  localStorage.removeItem(KEYS.GAME_STATE);
+  localStorage.removeItem(KEYS.BOARD);
+  setStarted(false);
+
+  const gameUrl = window.location.origin + window.location.pathname + '?join=1';
+  document.getElementById('gameUrlDisplay').textContent = gameUrl;
+
+  // Generate QR
+  document.getElementById('qrcode').innerHTML = '';
+  new QRCode(document.getElementById('qrcode'), {
+    text: gameUrl,
+    width: 200,
+    height: 200,
+    colorDark: '#000000',
+    colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.H
+  });
+
+  document.getElementById('startGameBtn').addEventListener('click', hostStartGame);
+  document.getElementById('resetHostBtn').addEventListener('click', () => {
+    localStorage.clear();
+    location.reload();
+  });
+
+  hostPollInterval = setInterval(hostPollPlayers, 1000);
+}
+
+function hostPollPlayers() {
+  const players = getPlayers();
+  const listEl = document.getElementById('playerListItems');
+  const startBtn = document.getElementById('startGameBtn');
+
+  if (players.length === 0) {
+    listEl.innerHTML = '<div class="waiting-msg">Waiting for players...</div>';
+    startBtn.disabled = true;
+  } else {
+    listEl.innerHTML = players.map((p, i) =>
+      `<div class="player-item"><span>${p.name}</span><span class="player-badge">${i === 0 ? 'First' : 'Player ' + (i+1)}</span></div>`
+    ).join('');
+    startBtn.disabled = players.length < 1;
+  }
+
+  if (isStarted()) {
+    clearInterval(hostPollInterval);
+    hostEnterGame();
+  }
+}
+
+function hostStartGame() {
+  const players = getPlayers();
+  if (players.length === 0) return;
+
+  // Build board
+  const numPairs = Math.min(8 + players.length * 2, 18);
+  const selected = shuffle(EMOJIS).slice(0, numPairs);
+  const cards = shuffle([...selected, ...selected]).map((emoji, i) => ({
+    id: i, emoji, flipped: false, matched: false
+  }));
+
+  const state = {
+    players: players.map(p => ({ name: p.name, score: 0 })),
+    currentPlayerIndex: 0,
+    flipped: [],
+    matched: [],
+    locked: false,
+    gameOver: false,
+  };
+
+  setBoard(cards);
+  setGameState(state);
+  setStarted(true);
+  clearInterval(hostPollInterval);
+  hostEnterGame();
+}
+
+function hostEnterGame() {
+  localStorage.setItem(KEYS.MY_NAME, '__host__');
+  startGameScreen();
+}
+
+// ===================== PLAYER LOGIC =====================
+let playerPollInterval = null;
+
+function initPlayer() {
+  // Check if already joined
+  const myName = localStorage.getItem(KEYS.MY_NAME);
+  if (myName && myName !== '__host__') {
+    if (isStarted()) {
+      startGameScreen();
+    } else {
+      showWaitingScreen(myName);
+    }
+    return;
+  }
+  showScreen('joinScreen');
+
+  document.getElementById('joinBtn').addEventListener('click', playerJoin);
+  document.getElementById('playerNameInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') playerJoin();
+  });
+}
+
+function playerJoin() {
+  const nameInput = document.getElementById('playerNameInput');
+  const name = nameInput.value.trim();
+  const msgEl = document.getElementById('joinMsg');
+
+  if (!name) { msgEl.textContent = 'Please enter your name!'; return; }
+  if (name.length < 2) { msgEl.textContent = 'Name must be at least 2 characters.'; return; }
+
+  const players = getPlayers();
+  if (players.find(p => p.name.toLowerCase() === name.toLowerCase())) {
+    msgEl.textContent = 'Name already taken! Choose another.';
+    return;
+  }
+
+  if (isStarted()) {
+    msgEl.textContent = 'Game already started. Please wait for next round.';
+    return;
+  }
+
+  players.push({ name });
+  setPlayers(players);
+  localStorage.setItem(KEYS.MY_NAME, name);
+  showWaitingScreen(name);
+}
+
+function showWaitingScreen(name) {
+  showScreen('waitingScreen');
+  playerPollInterval = setInterval(() => {
+    const players = getPlayers();
+    document.getElementById('waitingPlayerList').innerHTML =
+      '<h3 style="color:#e94560;margin-bottom:10px;">Players in lobby:</h3>' +
+      players.map(p => `<div class="player-item"><span>${p.name}</span></div>`).join('');
+
+    if (isStarted()) {
+      clearInterval(playerPollInterval);
+      startGameScreen();
+    }
+  }, 1000);
+}
+
+// ===================== GAME SCREEN =====================
+let gameLoopInterval = null;
+let myName = '';
+let lastStateStr = '';
+
+function startGameScreen() {
+  myName = localStorage.getItem(KEYS.MY_NAME) || '';
+  showScreen('gameScreen');
+  renderGame();
+  gameLoopInterval = setInterval(() => {
+    const stateStr = localStorage.getItem(KEYS.GAME_STATE);
+    if (stateStr !== lastStateStr) {
+      lastStateStr = stateStr;
+      renderGame();
+    }
+  }, 500);
+}
+
+function renderGame() {
+  const state = getGameState();
+  const board = getBoard();
+  if (!state || !board) return;
+
+  if (state.gameOver) {
+    clearInterval(gameLoopInterval);
+    showResults(state);
+    return;
+  }
+
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  document.getElementById('currentTurnName').textContent = currentPlayer.name;
+
+  // Scores bar
+  const scoresBar = document.getElementById('scoresBar');
+  scoresBar.innerHTML = state.players.map((p, i) =>
+    `<div class="score-card ${i === state.currentPlayerIndex ? 'active-player' : ''}">
+      <div class="name">${p.name}</div>
+      <div class="pts">${p.score} pts</div>
+    </div>`
+  ).join('');
+
+  // Board
+  const boardEl = document.getElementById('board');
+  const cols = board.length <= 16 ? 4 : board.length <= 24 ? 6 : 6;
+  boardEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+  const isMyTurn = (myName === '__host__' && state.currentPlayerIndex === 0) ||
+                   (myName === currentPlayer.name);
+
+  boardEl.innerHTML = board.map(card => `
+    <div class="card ${card.flipped || card.matched ? 'flipped' : ''} ${card.matched ? 'matched' : ''}"
+         data-id="${card.id}"
+         onclick="handleCardClick(${card.id})">
+      <div class="card-inner">
+        <div class="card-front"></div>
+        <div class="card-back">${card.emoji}</div>
+      </div>
+    </div>
+  `).join('');
+
+  if (!isMyTurn) {
+    document.getElementById('gameMsg').textContent = `⏳ Waiting for ${currentPlayer.name}'s turn...`;
+  } else {
+    document.getElementById('gameMsg').textContent = '🎯 Your turn! Pick a card.';
+  }
+}
+
+function handleCardClick(cardId) {
+  const state = getGameState();
+  const board = getBoard();
+  if (!state || !board || state.locked || state.gameOver) return;
+
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  const isMyTurn = (myName === '__host__' && state.currentPlayerIndex === 0) ||
+                   (myName === currentPlayer.name);
+  if (!isMyTurn) return;
+
+  const card = board[cardId];
+  if (card.flipped || card.matched) return;
+  if (state.flipped.length >= 2) return;
+
+  // Flip card
+  card.flipped = true;
+  state.flipped.push(cardId);
+
+  if (state.flipped.length === 2) {
+    state.locked = true;
+    const [id1, id2] = state.flipped;
+    const c1 = board[id1], c2 = board[id2];
+
+    if (c1.emoji === c2.emoji) {
+      // Match!
+      c1.matched = true;
+      c2.matched = true;
+      state.matched.push(id1, id2);
+      state.players[state.currentPlayerIndex].score += 1;
+      state.flipped = [];
+      state.locked = false;
+
+      // Check game over
+      if (state.matched.length === board.length) {
+        state.gameOver = true;
+      }
+      setBoard(board);
+      setGameState(state);
+    } else {
+      // No match - flip back after delay
+      setBoard(board);
+      setGameState(state);
+      setTimeout(() => {
+        const s2 = getGameState();
+        const b2 = getBoard();
+        if (!s2 || !b2) return;
+        b2[id1].flipped = false;
+        b2[id2].flipped = false;
+        s2.flipped = [];
+        s2.locked = false;
+        s2.currentPlayerIndex = (s2.currentPlayerIndex + 1) % s2.players.length;
+        setBoard(b2);
+        setGameState(s2);
+      }, 1200);
+    }
+  } else {
+    setBoard(board);
+    setGameState(state);
+  }
+}
+
+// ===================== RESULTS =====================
+function showResults(state) {
+  clearInterval(gameLoopInterval);
+  showScreen('resultScreen');
+
+  const sorted = [...state.players].sort((a, b) => b.score - a.score);
+  const winner = sorted[0];
+
+  document.getElementById('winnerName').textContent = winner.name + ' 🎉';
+  document.getElementById('finalScores').innerHTML =
+    sorted.map((p, i) =>
+      `<div class="final-score-item">
+        <span>${i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'} ${p.name}</span>
+        <span style="color:#e94560;font-weight:700;">${p.score} pts</span>
+      </div>`
+    ).join('');
+
+  document.getElementById('playAgainBtn').addEventListener('click', () => {
+    localStorage.removeItem(KEYS.GAME_STATE);
+    localStorage.removeItem(KEYS.BOARD);
+    localStorage.removeItem(KEYS.PLAYERS);
+    setStarted(false);
+    localStorage.removeItem(KEYS.MY_NAME);
+    location.reload();
+  });
+}
+
+// ===================== INIT =====================
+window.addEventListener('load', () => {
+  if (isJoiner) {
+    initPlayer();
+  } else {
+    // Check if game already started (host refreshed)
+    if (isStarted()) {
+      localStorage.setItem(KEYS.MY_NAME, '__host__');
+      startGameScreen();
+    } else {
+      initHost();
+    }
+  }
+});
+</script>
+</body>
+</html>
